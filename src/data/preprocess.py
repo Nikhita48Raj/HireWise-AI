@@ -1,68 +1,80 @@
 import pandas as pd
+
+from sklearn.compose import ColumnTransformer
 from sklearn.model_selection import train_test_split
-from sklearn.preprocessing import LabelEncoder
-from pathlib import Path
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import OneHotEncoder
 
-# -----------------------------
-# Load Dataset
-# -----------------------------
+from src.utils.config import RAW_DATA
 
-BASE_DIR = Path(__file__).resolve().parents[2]
-DATA_PATH = BASE_DIR / "datasets" / "raw" / "placement.csv"
+DATA_PATH = RAW_DATA / "placement.csv"
 
-df = pd.read_csv(DATA_PATH)
 
-# -----------------------------
-# Drop unnecessary columns
-# -----------------------------
+def load_data():
+    """
+    Load and clean the dataset.
+    """
 
-df.drop(columns=["student_id", "salary_package_lpa"], inplace=True)
+    df = pd.read_csv(DATA_PATH)
 
-# -----------------------------
-# Encode Target Variable
-# -----------------------------
+    # Drop columns that are not useful
+    df.drop(columns=["student_id", "salary_package_lpa"], inplace=True)
 
-df["placement_status"] = df["placement_status"].map({
-    "Placed": 1,
-    "Not Placed": 0
-})
+    # Convert target to binary
+    df["placement_status"] = df["placement_status"].map({
+        "Placed": 1,
+        "Not Placed": 0
+    })
 
-# -----------------------------
-# Encode Categorical Features
-# -----------------------------
+    return df
 
-categorical_columns = [
-    "gender",
-    "branch",
-    "college_tier",
-    "volunteer_experience"
-]
 
-encoders = {}
+def get_train_test_data():
 
-for col in categorical_columns:
-    le = LabelEncoder()
-    df[col] = le.fit_transform(df[col])
-    encoders[col] = le
+    df = load_data()
 
-# -----------------------------
-# Split Features and Target
-# -----------------------------
+    X = df.drop("placement_status", axis=1)
+    y = df["placement_status"]
 
-X = df.drop("placement_status", axis=1)
-y = df["placement_status"]
+    categorical_features = [
+        "gender",
+        "branch",
+        "college_tier",
+        "volunteer_experience"
+    ]
 
-# -----------------------------
-# Train Test Split
-# -----------------------------
+    numeric_features = [
+        col for col in X.columns
+        if col not in categorical_features
+    ]
 
-X_train, X_test, y_train, y_test = train_test_split(
-    X,
-    y,
-    test_size=0.2,
-    random_state=42,
-    stratify=y
-)
+    preprocessor = ColumnTransformer(
+        transformers=[
+            (
+                "cat",
+                OneHotEncoder(handle_unknown="ignore"),
+                categorical_features,
+            ),
+            (
+                "num",
+                "passthrough",
+                numeric_features,
+            ),
+        ]
+    )
 
-print("Training samples :", X_train.shape)
-print("Testing samples :", X_test.shape)
+    X_train, X_test, y_train, y_test = train_test_split(
+        X,
+        y,
+        test_size=0.20,
+        random_state=42,
+        stratify=y,
+    )
+
+    return (
+        X_train,
+        X_test,
+        y_train,
+        y_test,
+        preprocessor,
+    )

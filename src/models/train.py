@@ -1,9 +1,7 @@
-import pandas as pd
-from pathlib import Path
 import joblib
+import pandas as pd
 
-from sklearn.model_selection import train_test_split
-from sklearn.preprocessing import LabelEncoder
+from sklearn.pipeline import Pipeline
 
 from sklearn.linear_model import LogisticRegression
 from sklearn.tree import DecisionTreeClassifier
@@ -20,122 +18,88 @@ from sklearn.metrics import (
     f1_score,
 )
 
-# ------------------------------------------------
-# Load Dataset
-# ------------------------------------------------
+from src.data.preprocess import get_train_test_data
+from src.utils.config import MODELS
 
-BASE_DIR = Path(__file__).resolve().parents[2]
-DATA_PATH = BASE_DIR / "datasets" / "raw" / "placement.csv"
 
-df = pd.read_csv(DATA_PATH)
+def train_models():
 
-# ------------------------------------------------
-# Data Cleaning
-# ------------------------------------------------
+    X_train, X_test, y_train, y_test, preprocessor = get_train_test_data()
 
-df.drop(columns=["student_id", "salary_package_lpa"], inplace=True)
+    print("Preprocessing Loaded Successfully!")
+    print(f"Training Samples : {X_train.shape}")
+    print(f"Testing Samples  : {X_test.shape}")
 
-df["placement_status"] = df["placement_status"].map({
-    "Placed": 1,
-    "Not Placed": 0
-})
+    models = {
+        "Logistic Regression": LogisticRegression(max_iter=1000),
+        "Decision Tree": DecisionTreeClassifier(random_state=42),
+        "Random Forest": RandomForestClassifier(random_state=42),
+        "XGBoost": XGBClassifier(
+            eval_metric="logloss",
+            random_state=42
+        ),
+        "LightGBM": LGBMClassifier(random_state=42),
+        "CatBoost": CatBoostClassifier(
+            verbose=False,
+            random_state=42
+        )
+    }
 
-categorical_columns = [
-    "gender",
-    "branch",
-    "college_tier",
-    "volunteer_experience"
-]
+    results = []
 
-encoders = {}
+    best_pipeline = None
+    best_accuracy = 0
 
-for col in categorical_columns:
-    le = LabelEncoder()
-    df[col] = le.fit_transform(df[col])
-    encoders[col] = le
+    for name, model in models.items():
 
-# ------------------------------------------------
-# Split Data
-# ------------------------------------------------
+        print(f"\nTraining {name}...")
 
-X = df.drop("placement_status", axis=1)
-y = df["placement_status"]
+        pipeline = Pipeline([
+            ("preprocessor", preprocessor),
+            ("model", model)
+        ])
 
-X_train, X_test, y_train, y_test = train_test_split(
-    X,
-    y,
-    test_size=0.20,
-    random_state=42,
-    stratify=y
-)
+        pipeline.fit(X_train, y_train)
 
-# ------------------------------------------------
-# Models
-# ------------------------------------------------
+        predictions = pipeline.predict(X_test)
 
-models = {
-    "Logistic Regression": LogisticRegression(max_iter=1000),
-    "Decision Tree": DecisionTreeClassifier(random_state=42),
-    "Random Forest": RandomForestClassifier(random_state=42),
-    "XGBoost": XGBClassifier(eval_metric="logloss"),
-    "LightGBM": LGBMClassifier(),
-    "CatBoost": CatBoostClassifier(verbose=False)
-}
+        accuracy = accuracy_score(y_test, predictions)
 
-results = []
+        precision = precision_score(y_test, predictions)
 
-best_model = None
-best_accuracy = 0
+        recall = recall_score(y_test, predictions)
 
-# ------------------------------------------------
-# Training Loop
-# ------------------------------------------------
+        f1 = f1_score(y_test, predictions)
 
-for name, model in models.items():
+        results.append({
+            "Model": name,
+            "Accuracy": accuracy,
+            "Precision": precision,
+            "Recall": recall,
+            "F1 Score": f1
+        })
 
-    print(f"\nTraining {name}...")
+        if accuracy > best_accuracy:
+            best_accuracy = accuracy
+            best_pipeline = pipeline
 
-    model.fit(X_train, y_train)
+    results_df = pd.DataFrame(results)
 
-    predictions = model.predict(X_test)
+    print("\n================ MODEL COMPARISON ================\n")
+    print(results_df.sort_values("Accuracy", ascending=False))
 
-    accuracy = accuracy_score(y_test, predictions)
+    MODELS.mkdir(parents=True, exist_ok=True)
 
-    precision = precision_score(y_test, predictions)
+    joblib.dump(
+        best_pipeline,
+        MODELS / "placement_pipeline.pkl"
+    )
 
-    recall = recall_score(y_test, predictions)
+    print("\n========================================")
+    print("Pipeline Saved Successfully!")
+    print(f"Best Accuracy : {best_accuracy:.4f}")
+    print("========================================")
 
-    f1 = f1_score(y_test, predictions)
 
-    results.append({
-        "Model": name,
-        "Accuracy": accuracy,
-        "Precision": precision,
-        "Recall": recall,
-        "F1 Score": f1
-    })
-
-    if accuracy > best_accuracy:
-        best_accuracy = accuracy
-        best_model = model
-
-# ------------------------------------------------
-# Results
-# ------------------------------------------------
-
-results_df = pd.DataFrame(results)
-
-print("\n")
-print(results_df.sort_values("Accuracy", ascending=False))
-
-# ------------------------------------------------
-# Save Best Model
-# ------------------------------------------------
-
-SAVE_DIR = BASE_DIR / "saved_models"
-
-SAVE_DIR.mkdir(exist_ok=True)
-
-joblib.dump(best_model, SAVE_DIR / "best_model.pkl")
-
-print("\nBest model saved successfully!")
+if __name__ == "__main__":
+    train_models()
